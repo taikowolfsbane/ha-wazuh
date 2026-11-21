@@ -1,0 +1,36 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Wazuh Indexer",
+        "description": "Enter the connection details for your Wazuh indexer (OpenSearch) - the same host/port you'd use to query it directly, typically port 9200. This is not the Wazuh dashboard login.",
+        "data": {
+          "url": "Indexer URL (e.g. https://192.168.1.10:9200)",
+          "username": "Username",
+          "password": "Password",
+          "verify_ssl": "Verify SSL certificate"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to the Wazuh indexer. Check the URL, credentials, and that the indexer is reachable from Home Assistant.",
+      "unknown": "Unexpected error occurred."
+    },
+    "abort": {
+      "already_configured": "This Wazuh indexer is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Wazuh Vulnerabilities Options",
+        "data": {
+          "scan_interval_minutes": "Scan interval (minutes)",
+          "high_severity_alert_level": "Alert level considered \"high severity\" (0-16)",
+          "vuln_index_pattern": "Vulnerability index pattern",
+          "alerts_index_pattern": "Alerts index pattern"
+        }
+      }
+    }
+  }
+}
