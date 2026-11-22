@@ -11,8 +11,15 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import DOMAIN, SEVERITIES
 from .coordinator import WazuhDataUpdateCoordinator
+
+SEVERITY_ICONS = {
+    "critical": "mdi:shield-alert",
+    "high": "mdi:shield-alert-outline",
+    "medium": "mdi:shield-half-full",
+    "low": "mdi:shield-outline",
+}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -100,21 +107,35 @@ async def async_setup_entry(
         if not new_agents:
             return
         known_agents.update(new_agents)
-        async_add_entities(
-            WazuhAgentVulnerabilitySensor(coordinator, entry, agent_name)
-            for agent_name in new_agents
-        )
+        new_entities: list[SensorEntity] = []
+        for agent_name in new_agents:
+            new_entities.append(WazuhAgentVulnerabilitySensor(coordinator, entry, agent_name))
+            new_entities.extend(
+                WazuhAgentSeveritySensor(coordinator, entry, agent_name, severity)
+                for severity in SEVERITIES
+            )
+        async_add_entities(new_entities)
 
     entry.async_on_unload(coordinator.async_add_listener(_add_new_agent_sensors))
     _add_new_agent_sensors()
 
 
-def _device_info(entry: ConfigEntry) -> dict[str, Any]:
+def _hub_device_info(entry: ConfigEntry) -> dict[str, Any]:
     return {
         "identifiers": {(DOMAIN, entry.entry_id)},
         "name": "Wazuh",
         "manufacturer": "Wazuh",
         "entry_type": "service",
+    }
+
+
+def _agent_device_info(entry: ConfigEntry, agent_name: str) -> dict[str, Any]:
+    return {
+        "identifiers": {(DOMAIN, f"{entry.entry_id}_agent_{agent_name}")},
+        "name": agent_name,
+        "manufacturer": "Wazuh",
+        "model": "Agent",
+        "via_device": (DOMAIN, entry.entry_id),
     }
 
 
@@ -133,7 +154,7 @@ class WazuhGlobalSensor(CoordinatorEntity[WazuhDataUpdateCoordinator], SensorEnt
         super().__init__(coordinator)
         self.entity_description = description
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_device_info = _device_info(entry)
+        self._attr_device_info = _hub_device_info(entry)
 
     @property
     def native_value(self) -> Any:
@@ -157,9 +178,9 @@ class WazuhAgentVulnerabilitySensor(CoordinatorEntity[WazuhDataUpdateCoordinator
     ) -> None:
         super().__init__(coordinator)
         self._agent_name = agent_name
-        self._attr_name = f"Vulnerabilities ({agent_name})"
+        self._attr_name = "Total"
         self._attr_unique_id = f"{entry.entry_id}_agent_{agent_name}"
-        self._attr_device_info = _device_info(entry)
+        self._attr_device_info = _agent_device_info(entry, agent_name)
 
     @property
     def _agent_data(self) -> dict[str, int]:
@@ -185,3 +206,46 @@ class WazuhAgentVulnerabilitySensor(CoordinatorEntity[WazuhDataUpdateCoordinator
             "medium": data.get("medium", 0),
             "low": data.get("low", 0),
         }
+
+
+class WazuhAgentSeveritySensor(CoordinatorEntity[WazuhDataUpdateCoordinator], SensorEntity):
+    """Vulnerability count for one severity level, for a single Wazuh agent.
+
+    Grouped under that agent's device alongside its Total sensor, so dashboard
+    tooling (e.g. auto-entities, device cards) can address a single agent's
+    full severity breakdown as real entities rather than attributes.
+    """
+
+    _attr_has_entity_name = True
+    _attr_native_unit_of_measurement = "vulnerabilities"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(
+        self,
+        coordinator: WazuhDataUpdateCoordinator,
+        entry: ConfigEntry,
+        agent_name: str,
+        severity: str,
+    ) -> None:
+        super().__init__(coordinator)
+        self._agent_name = agent_name
+        self._severity = severity
+        self._attr_name = severity.capitalize()
+        self._attr_icon = SEVERITY_ICONS[severity]
+        self._attr_unique_id = f"{entry.entry_id}_agent_{agent_name}_{severity}"
+        self._attr_device_info = _agent_device_info(entry, agent_name)
+
+    @property
+    def _agent_data(self) -> dict[str, int]:
+        return self.coordinator.data["vulnerabilities"]["by_agent"].get(self._agent_name, {})
+
+    @property
+    def available(self) -> bool:
+        return (
+            super().available
+            and self._agent_name in self.coordinator.data["vulnerabilities"]["by_agent"]
+        )
+
+    @property
+    def native_value(self) -> int:
+        return self._agent_data.get(self._severity, 0)

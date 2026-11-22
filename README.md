@@ -85,8 +85,13 @@ From **Settings → Devices & Services → Wazuh Vulnerabilities → Configure**
 - `sensor.vulnerabilities_low`
 - `sensor.alerts_24h`
 - `sensor.alerts_high_severity_24h`
-- `sensor.vulnerabilities_<agent name>` — one per agent known to Wazuh, with a
-  critical/high/medium/low breakdown available as entity attributes
+- `sensor.vulnerabilities_<agent name>` — one per agent known to Wazuh (its
+  Total), with a critical/high/medium/low breakdown available both as entity
+  attributes and as four separate per-agent sensors (below)
+- `sensor.<agent name>_critical` / `_high` / `_medium` / `_low` — one set per
+  agent, grouped under that agent's own device so dashboard tooling (e.g.
+  HACS's `auto-entities`) can target a single agent's full severity breakdown
+  as real entities
 - `button.refresh_now` — forces an immediate refresh of all the above
 
 ## Why no bridge service?
