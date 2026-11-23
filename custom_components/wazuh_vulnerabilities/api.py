@@ -85,16 +85,19 @@ class WazuhIndexerClient:
         return {"global": global_counts, "by_agent": per_agent}
 
     async def async_get_top_vulnerabilities(self, limit: int = 15) -> list[dict[str, Any]]:
-        """Return the highest-severity critical/high vulnerabilities, newest-scored first.
+        """Return every critical vulnerability, then the highest-scored high ones.
 
         Severity values are matched case-insensitively since the field's exact casing
         ("High" vs "high") depends on how the Wazuh vulnerability scanner wrote it (see
-        `_severity_counts`). Sorting by CVSS score happens client-side rather than via an
-        OpenSearch `sort` clause, since this integration doesn't assume that field is
-        mapped as a number on every Wazuh deployment.
+        `_severity_counts`). Sorting happens client-side rather than via an OpenSearch
+        `sort` clause, since this integration doesn't assume `score.base` is mapped as a
+        number on every Wazuh deployment. Critical findings are sorted ahead of high ones
+        regardless of CVSS score, since a lower-scored critical still matters more than a
+        higher-scored high; `size` is large enough to pull in every critical/high match
+        so none are dropped before that ordering is applied.
         """
         body = {
-            "size": 50,
+            "size": 200,
             "query": {
                 "terms": {
                     "vulnerability.severity": ["critical", "Critical", "CRITICAL", "high", "High", "HIGH"]
@@ -130,7 +133,12 @@ class WazuhIndexerClient:
                 }
             )
 
-        findings.sort(key=lambda f: f["cvss_score"] if f["cvss_score"] is not None else -1, reverse=True)
+        findings.sort(
+            key=lambda f: (
+                0 if f["severity"] == "critical" else 1,
+                -(f["cvss_score"] if f["cvss_score"] is not None else -1),
+            )
+        )
         return findings[:limit]
 
     async def async_get_known_agent_names(self, lookback: str = "now-30d") -> set[str]:
