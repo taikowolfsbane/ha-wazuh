@@ -97,6 +97,12 @@ async def async_setup_entry(
     async_add_entities(
         WazuhGlobalSensor(coordinator, entry, description) for description in GLOBAL_SENSORS
     )
+    async_add_entities(
+        [
+            WazuhTopVulnerabilitiesSensor(coordinator, entry),
+            WazuhAgentsNotReportingSensor(coordinator, entry),
+        ]
+    )
 
     known_agents: set[str] = set()
 
@@ -159,6 +165,62 @@ class WazuhGlobalSensor(CoordinatorEntity[WazuhDataUpdateCoordinator], SensorEnt
     @property
     def native_value(self) -> Any:
         return self.entity_description.value_fn(self.coordinator.data)
+
+
+class WazuhTopVulnerabilitiesSensor(CoordinatorEntity[WazuhDataUpdateCoordinator], SensorEntity):
+    """The highest-severity critical/high vulnerabilities across all agents.
+
+    The state is just a count; the actual findings (CVE id, CVSS score, affected
+    package, agent) live in `extra_state_attributes` since there's no single native
+    HA entity type for a list of structured records.
+    """
+
+    _attr_has_entity_name = True
+    _attr_name = "Top Critical Vulnerabilities"
+    _attr_icon = "mdi:alert-decagram"
+    _attr_native_unit_of_measurement = "vulnerabilities"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: WazuhDataUpdateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_top_vulnerabilities"
+        self._attr_device_info = _hub_device_info(entry)
+
+    @property
+    def native_value(self) -> int:
+        return len(self.coordinator.data["top_vulnerabilities"])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"vulnerabilities": self.coordinator.data["top_vulnerabilities"]}
+
+
+class WazuhAgentsNotReportingSensor(CoordinatorEntity[WazuhDataUpdateCoordinator], SensorEntity):
+    """Agents seen sending alerts but with no vulnerability-scan data.
+
+    Surfaces a monitoring blind spot: an agent can be connected and actively alerting
+    without the vulnerability detector module ever producing a document for it (for
+    example, a host whose OS/package manager isn't one Wazuh's vulnerability detector
+    can inventory).
+    """
+
+    _attr_has_entity_name = True
+    _attr_name = "Agents Not Reporting Vulnerabilities"
+    _attr_icon = "mdi:shield-off-outline"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: WazuhDataUpdateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_agents_not_reporting"
+        self._attr_device_info = _hub_device_info(entry)
+
+    @property
+    def native_value(self) -> int:
+        return len(self.coordinator.data["agents_not_reporting"])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"agents": self.coordinator.data["agents_not_reporting"]}
 
 
 class WazuhAgentVulnerabilitySensor(CoordinatorEntity[WazuhDataUpdateCoordinator], SensorEntity):

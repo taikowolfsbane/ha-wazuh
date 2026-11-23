@@ -92,6 +92,16 @@ From **Settings → Devices & Services → Wazuh Vulnerabilities → Configure**
   agent, grouped under that agent's own device so dashboard tooling (e.g.
   HACS's `auto-entities`) can target a single agent's full severity breakdown
   as real entities
+- `sensor.top_critical_vulnerabilities` — count of the highest-severity
+  critical/high findings across all agents; the findings themselves (CVE id,
+  CVSS score, affected package, agent) are in the `vulnerabilities` attribute
+  as a list, since there's no single native entity type for structured records
+- `sensor.agents_not_reporting_vulnerabilities` — count of agents seen sending
+  Wazuh alerts in the last 30 days with no vulnerability-scan data at all; the
+  `agents` attribute lists them by name. This surfaces a monitoring blind spot:
+  an agent can be connected and alerting without its vulnerability detector
+  module ever producing a document (for example, a host whose OS/package
+  manager isn't one Wazuh's vulnerability detector can inventory)
 - `button.refresh_now` — forces an immediate refresh of all the above
 
 ## Why no bridge service?

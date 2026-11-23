@@ -84,6 +84,72 @@ class WazuhIndexerClient:
 
         return {"global": global_counts, "by_agent": per_agent}
 
+    async def async_get_top_vulnerabilities(self, limit: int = 15) -> list[dict[str, Any]]:
+        """Return the highest-severity critical/high vulnerabilities, newest-scored first.
+
+        Severity values are matched case-insensitively since the field's exact casing
+        ("High" vs "high") depends on how the Wazuh vulnerability scanner wrote it (see
+        `_severity_counts`). Sorting by CVSS score happens client-side rather than via an
+        OpenSearch `sort` clause, since this integration doesn't assume that field is
+        mapped as a number on every Wazuh deployment.
+        """
+        body = {
+            "size": 50,
+            "query": {
+                "terms": {
+                    "vulnerability.severity": ["critical", "Critical", "CRITICAL", "high", "High", "HIGH"]
+                }
+            },
+            "_source": [
+                "vulnerability.id",
+                "vulnerability.severity",
+                "vulnerability.score.base",
+                "vulnerability.reference",
+                "package.name",
+                "package.version",
+                "agent.name",
+            ],
+        }
+        result = await self._search(self._vuln_index_pattern, body)
+        hits = result.get("hits", {}).get("hits", [])
+
+        findings = []
+        for hit in hits:
+            source = hit.get("_source", {})
+            vulnerability = source.get("vulnerability", {})
+            package = source.get("package", {})
+            findings.append(
+                {
+                    "cve": vulnerability.get("id"),
+                    "severity": (vulnerability.get("severity") or "").lower(),
+                    "cvss_score": vulnerability.get("score", {}).get("base"),
+                    "reference": vulnerability.get("reference"),
+                    "package": package.get("name"),
+                    "package_version": package.get("version"),
+                    "agent": source.get("agent", {}).get("name"),
+                }
+            )
+
+        findings.sort(key=lambda f: f["cvss_score"] if f["cvss_score"] is not None else -1, reverse=True)
+        return findings[:limit]
+
+    async def async_get_known_agent_names(self, lookback: str = "now-30d") -> set[str]:
+        """Return every agent name seen in the alerts index within the lookback window.
+
+        This is a broader set than `async_get_vulnerability_summary`'s `by_agent` keys,
+        since an agent can send alerts (be actively monitored) without ever producing a
+        vulnerability-scan document. Diffing the two surfaces agents that are connected
+        but not reporting vulnerability data.
+        """
+        body = {
+            "size": 0,
+            "query": {"range": {"@timestamp": {"gte": lookback}}},
+            "aggs": {"agents": {"terms": {"field": "agent.name", "size": 1000}}},
+        }
+        result = await self._search(self._alerts_index_pattern, body)
+        buckets = result.get("aggregations", {}).get("agents", {}).get("buckets", [])
+        return {bucket["key"] for bucket in buckets}
+
     async def async_get_alert_summary(self, high_severity_level: int) -> dict[str, Any]:
         """Return alert counts over the last 24 hours, plus a high/critical-severity count."""
         body = {

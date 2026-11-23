@@ -36,6 +36,16 @@ class WazuhDataUpdateCoordinator(DataUpdateCoordinator[dict]):
         try:
             vulnerabilities = await self._client.async_get_vulnerability_summary()
             alerts = await self._client.async_get_alert_summary(self._high_severity_alert_level)
+            top_vulnerabilities = await self._client.async_get_top_vulnerabilities()
+            known_agents = await self._client.async_get_known_agent_names()
         except WazuhIndexerError as err:
             raise UpdateFailed(f"Error communicating with Wazuh indexer: {err}") from err
-        return {"vulnerabilities": vulnerabilities, "alerts": alerts}
+
+        agents_not_reporting = sorted(known_agents - set(vulnerabilities["by_agent"]))
+
+        return {
+            "vulnerabilities": vulnerabilities,
+            "alerts": alerts,
+            "top_vulnerabilities": top_vulnerabilities,
+            "agents_not_reporting": agents_not_reporting,
+        }
