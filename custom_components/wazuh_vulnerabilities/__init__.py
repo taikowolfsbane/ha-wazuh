@@ -6,10 +6,13 @@ from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME, CONF_VER
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import WazuhIndexerClient
+from .api import WazuhIndexerClient, WazuhManagerClient
 from .const import (
     CONF_ALERTS_INDEX_PATTERN,
     CONF_HIGH_SEVERITY_ALERT_LEVEL,
+    CONF_MANAGER_PASSWORD,
+    CONF_MANAGER_URL,
+    CONF_MANAGER_USERNAME,
     CONF_SCAN_INTERVAL_MINUTES,
     CONF_VULN_INDEX_PATTERN,
     DEFAULT_ALERTS_INDEX_PATTERN,
@@ -40,6 +43,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ),
     )
 
+    manager_url = entry.options.get(CONF_MANAGER_URL)
+    manager_username = entry.options.get(CONF_MANAGER_USERNAME)
+    manager_password = entry.options.get(CONF_MANAGER_PASSWORD)
+    manager_client = None
+    if manager_url and manager_username and manager_password:
+        manager_client = WazuhManagerClient(
+            session=session,
+            base_url=manager_url,
+            username=manager_username,
+            password=manager_password,
+            verify_ssl=verify_ssl,
+        )
+
     coordinator = WazuhDataUpdateCoordinator(
         hass,
         client,
@@ -49,6 +65,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         high_severity_alert_level=entry.options.get(
             CONF_HIGH_SEVERITY_ALERT_LEVEL, DEFAULT_HIGH_SEVERITY_ALERT_LEVEL
         ),
+        manager_client=manager_client,
     )
     await coordinator.async_config_entry_first_refresh()
 

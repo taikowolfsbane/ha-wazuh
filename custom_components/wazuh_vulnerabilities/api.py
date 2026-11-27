@@ -184,6 +184,85 @@ class WazuhIndexerClient:
         }
 
 
+class WazuhManagerError(Exception):
+    """Raised when a request to the Wazuh Manager REST API fails."""
+
+
+class WazuhManagerClient:
+    """Queries the Wazuh Manager API for each agent's live connection status.
+
+    This is a different service from the indexer (typically port 55000, not 9200/443)
+    with a different auth model: a short-lived JWT obtained via HTTP Basic Auth against
+    POST /security/user/authenticate, then sent as a Bearer token on every other call.
+    The token is cached and only re-fetched once the API actually rejects it, rather
+    than re-authenticating on every poll.
+    """
+
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        base_url: str,
+        username: str,
+        password: str,
+        verify_ssl: bool = True,
+    ) -> None:
+        self._session = session
+        self._base_url = base_url.rstrip("/")
+        self._username = username
+        self._password = password
+        self._ssl: bool | None = None if verify_ssl else False
+        self._token: str | None = None
+
+    async def _async_authenticate(self) -> str:
+        url = f"{self._base_url}/security/user/authenticate"
+        auth = aiohttp.BasicAuth(self._username, self._password)
+        try:
+            async with self._session.post(
+                url, auth=auth, ssl=self._ssl, timeout=_REQUEST_TIMEOUT
+            ) as resp:
+                if resp.status != 200:
+                    text = await resp.text()
+                    raise WazuhManagerError(f"HTTP {resp.status} authenticating to {url}: {text[:200]}")
+                payload = await resp.json()
+        except aiohttp.ClientError as err:
+            raise WazuhManagerError(f"Error authenticating to {url}: {err}") from err
+
+        token = payload.get("data", {}).get("token")
+        if not token:
+            raise WazuhManagerError("Wazuh Manager API did not return an auth token")
+        self._token = token
+        return token
+
+    async def async_get_agent_statuses(self) -> dict[str, str]:
+        """Return {agent_name: status} ("active", "disconnected", "never_connected", ...)."""
+        token = self._token or await self._async_authenticate()
+        url = f"{self._base_url}/agents?select=name,status"
+
+        for attempt in range(2):
+            try:
+                async with self._session.get(
+                    url,
+                    headers={"Authorization": f"Bearer {token}"},
+                    ssl=self._ssl,
+                    timeout=_REQUEST_TIMEOUT,
+                ) as resp:
+                    if resp.status == 401 and attempt == 0:
+                        token = await self._async_authenticate()
+                        continue
+                    if resp.status != 200:
+                        text = await resp.text()
+                        raise WazuhManagerError(f"HTTP {resp.status} from {url}: {text[:200]}")
+                    payload = await resp.json()
+                    break
+            except aiohttp.ClientError as err:
+                raise WazuhManagerError(f"Error querying {url}: {err}") from err
+        else:  # pragma: no cover - unreachable, loop always breaks or raises
+            payload = {}
+
+        items = payload.get("data", {}).get("affected_items", [])
+        return {item["name"]: item.get("status", "unknown") for item in items if item.get("name")}
+
+
 def _severity_counts(buckets: list[dict[str, Any]]) -> dict[str, int]:
     """Map OpenSearch terms-agg buckets to a fixed critical/high/medium/low dict.
 

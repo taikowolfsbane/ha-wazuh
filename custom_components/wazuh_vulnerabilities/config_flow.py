@@ -15,6 +15,9 @@ from .api import WazuhIndexerClient, WazuhIndexerError
 from .const import (
     CONF_ALERTS_INDEX_PATTERN,
     CONF_HIGH_SEVERITY_ALERT_LEVEL,
+    CONF_MANAGER_PASSWORD,
+    CONF_MANAGER_URL,
+    CONF_MANAGER_USERNAME,
     CONF_SCAN_INTERVAL_MINUTES,
     CONF_VULN_INDEX_PATTERN,
     DEFAULT_ALERTS_INDEX_PATTERN,
@@ -110,6 +113,18 @@ class WazuhVulnerabilitiesOptionsFlow(config_entries.OptionsFlow):
                 vol.Optional(
                     CONF_ALERTS_INDEX_PATTERN,
                     default=options.get(CONF_ALERTS_INDEX_PATTERN, DEFAULT_ALERTS_INDEX_PATTERN),
+                ): str,
+                # Optional, and left blank by default: enables live agent status (the
+                # indexer alone can't provide it) via the separately-authenticated
+                # Wazuh Manager API. See const.py for why this needs its own credentials.
+                vol.Optional(
+                    CONF_MANAGER_URL, default=options.get(CONF_MANAGER_URL, "")
+                ): str,
+                vol.Optional(
+                    CONF_MANAGER_USERNAME, default=options.get(CONF_MANAGER_USERNAME, "")
+                ): str,
+                vol.Optional(
+                    CONF_MANAGER_PASSWORD, default=options.get(CONF_MANAGER_PASSWORD, "")
                 ): str,
             }
         )

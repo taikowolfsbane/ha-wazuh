@@ -264,6 +264,7 @@ class WazuhAgentVulnerabilitySensor(CoordinatorEntity[WazuhDataUpdateCoordinator
         data = self._agent_data
         return {
             "agent_id": data.get("agent_id"),
+            "status": data.get("status"),
             "critical": data.get("critical", 0),
             "high": data.get("high", 0),
             "medium": data.get("medium", 0),

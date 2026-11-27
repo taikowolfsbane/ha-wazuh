@@ -75,6 +75,28 @@ From **Settings → Devices & Services → Wazuh Vulnerabilities → Configure**
 | High severity alert level | 12 | Alerts with `rule.level` at or above this value count toward the "high severity" sensor. 12 matches Wazuh's own common default alerting threshold. |
 | Vulnerability index pattern | `wazuh-states-vulnerabilities-*` | Change only if your deployment uses a non-default index naming scheme. |
 | Alerts index pattern | `wazuh-alerts-4.x-*` | Change only if your deployment uses a non-default index naming scheme. |
+| Manager URL / username / password | *(blank)* | Optional - see [Live agent status](#optional-live-agent-status-via-the-wazuh-manager-api) below. Leave all three blank (the default) and nothing changes; every entity above works exactly the same either way. |
+
+### Optional: live agent status via the Wazuh Manager API
+
+The indexer alone can't tell you whether an agent is currently connected - that's
+live state the Wazuh Manager keeps, not something stamped onto indexed documents.
+If you want each agent's `status` (`active` / `disconnected` / `never_connected` /
+`pending`, matching the Agents page in the Wazuh dashboard), fill in the three
+**Manager** options above:
+
+- **Manager URL** - the Wazuh Manager API, not the indexer (commonly
+  `https://<manager-host>:55000`; a standard Wazuh docker/single-node deployment
+  exposes this on the manager container, often a different host and always a
+  different port from the indexer)
+- **Manager username** / **Manager password** - Manager API credentials (not
+  necessarily the same as your indexer login - check your deployment)
+
+This talks to a second API with its own authentication (a JWT token exchange, vs.
+the indexer's per-request Basic Auth), which is why it needs its own credentials
+rather than reusing the ones from setup. If these are left blank, or the Manager
+API can't be reached, the integration simply doesn't add a `status` attribute -
+nothing else is affected, and this is never required to use the integration.
 
 ## Entities created
 
@@ -87,7 +109,9 @@ From **Settings → Devices & Services → Wazuh Vulnerabilities → Configure**
 - `sensor.alerts_high_severity_24h`
 - `sensor.vulnerabilities_<agent name>` — one per agent known to Wazuh (its
   Total), with a critical/high/medium/low breakdown available both as entity
-  attributes and as four separate per-agent sensors (below)
+  attributes and as four separate per-agent sensors (below), plus an `agent_id`
+  attribute (the Wazuh agent ID, e.g. `001`) and, only if the optional Manager
+  API options are configured, a `status` attribute
 - `sensor.<agent name>_critical` / `_high` / `_medium` / `_low` — one set per
   agent, grouped under that agent's own device so dashboard tooling (e.g.
   HACS's `auto-entities`) can target a single agent's full severity breakdown
