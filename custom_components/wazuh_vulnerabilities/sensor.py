@@ -263,6 +263,7 @@ class WazuhAgentVulnerabilitySensor(CoordinatorEntity[WazuhDataUpdateCoordinator
     def extra_state_attributes(self) -> dict[str, Any]:
         data = self._agent_data
         return {
+            "agent_id": data.get("agent_id"),
             "critical": data.get("critical", 0),
             "high": data.get("high", 0),
             "medium": data.get("medium", 0),

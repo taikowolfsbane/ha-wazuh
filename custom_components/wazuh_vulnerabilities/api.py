@@ -64,7 +64,8 @@ class WazuhIndexerClient:
                 "by_agent": {
                     "terms": {"field": "agent.name", "size": 100},
                     "aggs": {
-                        "by_severity": {"terms": {"field": "vulnerability.severity", "size": 10}}
+                        "by_severity": {"terms": {"field": "vulnerability.severity", "size": 10}},
+                        "agent_id": {"terms": {"field": "agent.id", "size": 1}},
                     },
                 },
             },
@@ -76,10 +77,12 @@ class WazuhIndexerClient:
         global_counts = _severity_counts(aggs.get("by_severity", {}).get("buckets", []))
         global_counts["total"] = total
 
-        per_agent: dict[str, dict[str, int]] = {}
+        per_agent: dict[str, dict[str, Any]] = {}
         for bucket in aggs.get("by_agent", {}).get("buckets", []):
-            counts = _severity_counts(bucket.get("by_severity", {}).get("buckets", []))
+            counts: dict[str, Any] = _severity_counts(bucket.get("by_severity", {}).get("buckets", []))
             counts["total"] = bucket["doc_count"]
+            agent_id_buckets = bucket.get("agent_id", {}).get("buckets", [])
+            counts["agent_id"] = agent_id_buckets[0]["key"] if agent_id_buckets else None
             per_agent[bucket["key"]] = counts
 
         return {"global": global_counts, "by_agent": per_agent}
