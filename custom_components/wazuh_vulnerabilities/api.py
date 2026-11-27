@@ -233,10 +233,15 @@ class WazuhManagerClient:
         self._token = token
         return token
 
-    async def async_get_agent_statuses(self) -> dict[str, str]:
-        """Return {agent_name: status} ("active", "disconnected", "never_connected", ...)."""
+    async def async_get_agent_statuses(self) -> dict[str, dict[str, Any]]:
+        """Return {agent_name: {"id": ..., "status": ...}} for every real agent.
+
+        Excludes agent id "000", the Manager's own pseudo-agent entry - it isn't a
+        scanned asset and showing it as one would just be confusing noise.
+        status is "active", "disconnected", "never_connected", or "pending".
+        """
         token = self._token or await self._async_authenticate()
-        url = f"{self._base_url}/agents?select=name,status"
+        url = f"{self._base_url}/agents?select=id,name,status"
 
         for attempt in range(2):
             try:
@@ -260,7 +265,11 @@ class WazuhManagerClient:
             payload = {}
 
         items = payload.get("data", {}).get("affected_items", [])
-        return {item["name"]: item.get("status", "unknown") for item in items if item.get("name")}
+        return {
+            item["name"]: {"id": item.get("id"), "status": item.get("status", "unknown")}
+            for item in items
+            if item.get("name") and item.get("id") != "000"
+        }
 
 
 def _severity_counts(buckets: list[dict[str, Any]]) -> dict[str, int]:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
+from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -43,21 +44,37 @@ class WazuhDataUpdateCoordinator(DataUpdateCoordinator[dict]):
         except WazuhIndexerError as err:
             raise UpdateFailed(f"Error communicating with Wazuh indexer: {err}") from err
 
+        # Computed before by_agent gets padded out below, so this keeps its original,
+        # narrower meaning: agents alerting in the last 30 days with NO vulnerability-
+        # scan document at all (a monitoring blind spot), not just "zero open findings".
         agents_not_reporting = sorted(known_agents - set(vulnerabilities["by_agent"]))
 
-        # Optional: only configured when the user has supplied Manager API credentials
+        # Optional: only populated when the user has supplied Manager API credentials
         # (see const.py). A failure here degrades to "no status this cycle" rather than
         # failing the whole update - the indexer data this integration depends on by
         # default is unaffected either way.
+        statuses: dict[str, dict[str, Any]] = {}
         if self._manager_client is not None:
             try:
                 statuses = await self._manager_client.async_get_agent_statuses()
             except WazuhManagerError as err:
                 _LOGGER.warning("Could not fetch agent status from the Wazuh Manager API: %s", err)
-            else:
-                for name, counts in vulnerabilities["by_agent"].items():
-                    if name in statuses:
-                        counts["status"] = statuses[name]
+
+        # A clean (or brand-new) agent has no vulnerability-scan document, so without
+        # this it would have no sensor at all and look indistinguishable from one
+        # that's gone quiet. Give every agent we have ANY signal for - scanned,
+        # alerting in the last 30 days, or known to the Manager - a real zero-count
+        # entry so its Total sensor shows "0 findings" plus status instead of nothing.
+        for name in known_agents | set(statuses):
+            vulnerabilities["by_agent"].setdefault(
+                name, {"critical": 0, "high": 0, "medium": 0, "low": 0, "total": 0}
+            )
+        for name, counts in vulnerabilities["by_agent"].items():
+            info = statuses.get(name)
+            if info:
+                counts["status"] = info["status"]
+                if not counts.get("agent_id"):
+                    counts["agent_id"] = info.get("id")
 
         return {
             "vulnerabilities": vulnerabilities,

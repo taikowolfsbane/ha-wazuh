@@ -107,11 +107,15 @@ nothing else is affected, and this is never required to use the integration.
 - `sensor.vulnerabilities_low`
 - `sensor.alerts_24h`
 - `sensor.alerts_high_severity_24h`
-- `sensor.vulnerabilities_<agent name>` — one per agent known to Wazuh (its
-  Total), with a critical/high/medium/low breakdown available both as entity
-  attributes and as four separate per-agent sensors (below), plus an `agent_id`
-  attribute (the Wazuh agent ID, e.g. `001`) and, only if the optional Manager
-  API options are configured, a `status` attribute
+- `sensor.vulnerabilities_<agent name>` — one per agent, created for any agent
+  that has vulnerability-scan data, has sent a Wazuh alert in the last 30 days,
+  or (if the optional Manager API options are configured) is simply known to
+  the Manager - so a clean or brand-new agent still gets its own Total sensor
+  showing 0 findings instead of no sensor at all. Has a critical/high/medium/low
+  breakdown available both as entity attributes and as four separate per-agent
+  sensors (below), plus an `agent_id` attribute (the Wazuh agent ID, e.g. `001`)
+  and, only if the Manager API options are configured, a `status` attribute
+  (`active` / `disconnected` / `never_connected` / `pending`)
 - `sensor.<agent name>_critical` / `_high` / `_medium` / `_low` — one set per
   agent, grouped under that agent's own device so dashboard tooling (e.g.
   HACS's `auto-entities`) can target a single agent's full severity breakdown
@@ -122,10 +126,12 @@ nothing else is affected, and this is never required to use the integration.
   as a list, since there's no single native entity type for structured records
 - `sensor.agents_not_reporting_vulnerabilities` — count of agents seen sending
   Wazuh alerts in the last 30 days with no vulnerability-scan data at all; the
-  `agents` attribute lists them by name. This surfaces a monitoring blind spot:
-  an agent can be connected and alerting without its vulnerability detector
-  module ever producing a document (for example, a host whose OS/package
-  manager isn't one Wazuh's vulnerability detector can inventory)
+  `agents` attribute lists them by name. This surfaces a monitoring blind spot
+  distinct from "0 findings": an agent can be connected and alerting without
+  its vulnerability detector module ever producing a document (for example, a
+  host whose OS/package manager isn't one Wazuh's vulnerability detector can
+  inventory) - it still gets its own Total sensor (above), just permanently at
+  0, so this sensor is what tells you *why* it's always 0
 - `button.refresh_now` — forces an immediate refresh of all the above
 
 ## Why no bridge service?
